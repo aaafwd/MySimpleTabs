@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "MySimpleTabs",
+  "description": "Controls position of newly opened tabs.",
+  "version": "1.0",
+  "background": {
+    "service_worker": "tabs-control.js"
+  },
+  "action": {
+    "default_icon": "icon.png"
+  },
+  "permissions": []
+}
+
