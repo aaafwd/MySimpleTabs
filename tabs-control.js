@@ -1,6 +1,32 @@
 (function() {
 
-console.log("MySimpleTabs!");
+function durationToString(timeMs) {
+  timeMs /= 1000;
+  let hours = Math.floor(timeMs / 3600);
+  timeMs -= hours * 3600;
+  let minutes = Math.floor(timeMs / 60);
+  timeMs -= minutes * 60;
+  let seconds = Math.floor(timeMs);
+  return [String(hours).padStart(2, '0'),
+          String(minutes).padStart(2, '0'),
+          String(seconds).padStart(2, '0')].join(':');
+}
+
+const START_TIME = Date.now();
+function log() {
+  let delta = durationToString(Date.now() - START_TIME);
+  console.log.apply(console, [`[${delta}]`, ...arguments]);
+}
+function warn() {
+  let delta = durationToString(Date.now() - START_TIME);
+  console.warn.apply(console, [`[${delta}]`, ...arguments]);
+}
+function error() {
+  let delta = durationToString(Date.now() - START_TIME);
+  console.error.apply(console, [`[${delta}]`, ...arguments]);
+}
+
+log("MySimpleTabs!");
 
 // windowId: number => chrome.Tab
 let lastSelectedTabs = new Map();
@@ -18,10 +44,10 @@ function updateSelectedTab(tab, stackTrace = []) {
   stackTrace.push("updateSelectedTab: " + tab.id);
   if (tab && tab.highlighted) {
     if (lastSelectedTabs.get(tab.windowId)?.id != tab.id) {
-      console.log("Updating selected tab from:",
-                  {...lastSelectedTabs.get(tab.windowId)},
-                  "to:", {...tab},
-                  "Trace:", [...stackTrace].reverse());
+      log("Updating selected tab from:",
+              {...lastSelectedTabs.get(tab.windowId)},
+              "to:", {...tab},
+              "Trace:", [...stackTrace].reverse());
     }
     lastSelectedTabs.set(tab.windowId, tab);
   }
@@ -37,7 +63,7 @@ function updateSelectedTabsForWindow(windowId, stackTrace = []) {
   if (windowId < 0) return;
   chrome.tabs.query({ active: true, windowId }, (tabs) => {
     for (let tab of tabs) updateSelectedTab(tab, stackTrace);
-    console.log("updateSelectedTabsForWindow SUCCESS:", [...lastSelectedTabs.values()].map(v => ({...v})));
+    log("updateSelectedTabsForWindow SUCCESS:", [...lastSelectedTabs.values()].map(v => ({...v})));
   });
 }
 
@@ -45,7 +71,7 @@ function updateSelectedTabsForAllWindows(stackTrace = []) {
   stackTrace.push("updateSelectedTabsForAllWindows");
   chrome.tabs.query({ active: true }, (tabs) => {
     for (let tab of tabs) updateSelectedTab(tab, stackTrace);
-    console.log("updateSelectedTabsForAllWindows SUCCESS:", [...lastSelectedTabs.values()].map(v => ({...v})));
+    log("updateSelectedTabsForAllWindows SUCCESS:", [...lastSelectedTabs.values()].map(v => ({...v})));
   });
 }
 
@@ -57,98 +83,99 @@ function moveTab(tabId, index, stackTrace = [], attempt = 0) {
       if (attempt < 5 && error == "Tabs cannot be edited right now (user may be dragging a tab).") {
         setTimeout(() => moveTab(tabId, index, stackTrace, attempt + 1), 50);
       } else {
-        console.error("Failed to move tab %s to index %s (attempt: %s):", tabId, index, attempt, error);
+        error("Failed to move tab %s to index %s (attempt: %s):", tabId, index, attempt, error);
       }
     } else {
-      console.log("Successful moveTab:", tabId, "index:", index, "attempt:", attempt);
+      log("Successful moveTab:", tabId, "index:", index, "attempt:", attempt);
       updateSelectedTabById(tabId, stackTrace);
     }
   });
 }
 
 chrome.tabs.onActivated.addListener((activeInfo) => {
-  console.log("chrome.tabs.onActivated:", activeInfo.tabId);
+  log("chrome.tabs.onActivated:", activeInfo.tabId);
   updateSelectedTabById(activeInfo.tabId, ["chrome.tabs.onActivated"]);
 });
 
 // chrome.tabs.onAttached.addListener((tabId, attachInfo) => {
-  // console.log("chrome.tabs.onAttached:", tabId);
+  // log("chrome.tabs.onAttached:", tabId);
   // updateSelectedTabById(tabId);
 // });
 
 chrome.tabs.onCreated.addListener((tab) => {
   if (isInOnCreateCooldown(tab.windowId)) {
-    console.log("chrome.tabs.onCreated:", tab.id, "IGNORING due to cooldown!");
+    log("chrome.tabs.onCreated:", tab.id, "IGNORING due to cooldown!");
+    windowOnCreateTimes.set(tab.windowId, Date.now());
     return;
   } else {
-    console.log("chrome.tabs.onCreated:", tab.id);
+    log("chrome.tabs.onCreated:", tab.id);
   }
   let lastSelectedTab = lastSelectedTabs.get(tab.windowId);
   if (lastSelectedTab && tab.id != lastSelectedTab.id) {
     moveTab(tab.id, lastSelectedTab.index + 1, ["chrome.tabs.onCreated"]);
   } else {
     if (!lastSelectedTab) {
-      console.warn("No last selected tab was found:", {...tab}, lastSelectedTabs);
+      warn("No last selected tab was found:", {...tab}, lastSelectedTabs);
     } else {
-      console.warn("Newly open tab is already last selected! Fallback to openerTabId: " + tab.openerTabId, {...tab});
+      warn("Newly open tab is already last selected! Fallback to openerTabId: " + tab.openerTabId, {...tab});
     }
     if (tab.openerTabId) {
       chrome.tabs.get(tab.openerTabId, (openerTab) => {
         moveTab(tab.id, openerTab.index + 1, ["chrome.tabs.onCreated"]);
       });
     } else {
-      console.error("Failed to move new tab since there was no opener tabId:", tab);
+      error("Failed to move new tab since there was no opener tabId:", tab);
     }
   }
 });
 
 // chrome.tabs.onDetached.addListener((tabId, detachInfo) => {
-  // console.log("chrome.tabs.onDetached:", tabId, "oldWindowId:", detachInfo.oldWindowId);
+  // log("chrome.tabs.onDetached:", tabId, "oldWindowId:", detachInfo.oldWindowId);
   // updateSelectedTabsForWindow(detachInfo.oldWindowId);
 // });
 
 chrome.tabs.onHighlighted.addListener((highlightInfo) => {
-  console.log("chrome.tabs.onHighlighted:", highlightInfo.tabIds);
+  log("chrome.tabs.onHighlighted:", highlightInfo.tabIds);
   for (let tabId of highlightInfo.tabIds) {
     updateSelectedTabById(tabId, ["chrome.tabs.onHighlighted"]);
   }
 });
 
 // chrome.tabs.onMoved.addListener((tabId, moveInfo) => {
-  // console.log("chrome.tabs.onMoved:", tabId);
+  // log("chrome.tabs.onMoved:", tabId);
   // updateSelectedTabById(tabId);
 // });
 
 // chrome.tabs.onRemoved.addListener((tabId, removeInfo) => {
-  // console.log("chrome.tabs.onRemoved:", tabId, "windowId:", removeInfo.windowId);
+  // log("chrome.tabs.onRemoved:", tabId, "windowId:", removeInfo.windowId);
   // updateSelectedTabsForWindow(removeInfo.windowId);
 // });
 
 // chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => {
-  // console.log("chrome.tabs.onReplaced:", addedTabId, "removedTabId:", removedTabId);
+  // log("chrome.tabs.onReplaced:", addedTabId, "removedTabId:", removedTabId);
   // updateSelectedTabById(addedTabId);
 // });
 
 // chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
-  // console.log("chrome.tabs.onUpdated:", tabId, changeInfo, tab);
+  // log("chrome.tabs.onUpdated:", tabId, changeInfo, tab);
   // updateSelectedTab(tab);
 // });
 
 chrome.windows.onFocusChanged.addListener((windowId) => {
-  console.log("chrome.windows.onFocusChanged:", windowId);
+  log("chrome.windows.onFocusChanged:", windowId);
 })
 
 chrome.windows.onCreated.addListener((window) => {
-  console.log("chrome.windows.onCreated:", {...window});
+  log("chrome.windows.onCreated:", {...window});
   windowOnCreateTimes.set(window.id, Date.now());
 })
 
 chrome.runtime.onInstalled.addListener(() => {
-  console.log("chrome.runtime.onInstalled");
+  log("chrome.runtime.onInstalled");
   updateSelectedTabsForAllWindows(["chrome.runtime.onInstalled"]);
 });
 
 updateSelectedTabsForAllWindows(["#root"]);
-console.log("Initialized!", [...lastSelectedTabs.values()].map(v => ({...v})));
+log("Initialized!", [...lastSelectedTabs.values()].map(v => ({...v})));
 
 })();
